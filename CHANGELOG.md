@@ -2,6 +2,14 @@
 
 English | [简体中文](#中文)
 
+## v0.2.4 — 2026-12-15
+
+**Widened the declared DSH range to 0.3.x.**
+
+- `engines.dsh` and the `@deepseek-ai/dsh` peer range are now `>=0.1.5-rc.2 <0.4.0-0`. dsh 0.3.0-rc.2 was refused by the previous `<0.3.0-0` bound; the plugin code did not change.
+- Every surface the plugin uses was checked against 0.3.0-rc.2 (0.2.2-rc.1 → 0.3.0-rc.2): both slots and their render sites, the module table (`react`, `@deepseek-ai/dsh-client-ui-primitives`), `Button`/`Input`, the six `--dsw-*` tokens, the `{name, Config, apply}` host entry, and the bundle patch.
+- dsh now requires authentication on plugin routes by default. The page's own cookie satisfies it, so the plugin's routes keep working from the page.
+
 ## v0.2.3 — 2026-10-23
 
 **Fixed: one unreadable member no longer fails the whole backup.**
@@ -36,6 +44,14 @@ English | [简体中文](#中文)
 ---
 
 ## 中文
+
+## v0.2.4 — 2026-12-15
+
+**把声明的 DSH 版本范围放宽到 0.3.x。**
+
+- `engines.dsh` 和 `@deepseek-ai/dsh` peer 范围改为 `>=0.1.5-rc.2 <0.4.0-0`。dsh 0.3.0-rc.2 被旧的 `<0.3.0-0` 挡住无法加载；插件代码没有改动。
+- 0.2.2-rc.1 → 0.3.0-rc.2 之间逐项核对过插件用到的接口：两个 slot 及渲染点、模块表（`react`、`@deepseek-ai/dsh-client-ui-primitives`）、`Button`/`Input`、6 个 `--dsw-*` token、`{name, Config, apply}` 宿主入口、bundle patch，全部仍在。
+- dsh 现在默认要求插件路由认证；页面自己的 Cookie 能满足，所以页面里的插件路由照常可用。
 
 ## v0.2.3 — 2026-10-23
 
