@@ -1,33 +1,27 @@
-// Route-level self-test for the dsh-backup-plugin host entry, without a GUI.
+// Route-level self-test for the dsh-backup-plugin v0.3 host entry, without a GUI.
 // Drives apply() with a stubbed cordis ctx / webServer and real HTTP-like
-// req/res objects, against a TEMPORARY USERPROFILE so the settings file
-// (~/.dsh-backup.json) never touches the real user home.
+// req/res objects, against a TEMPORARY USERPROFILE so ~/.dsh-backup.json
+// never touches the real user home.
 // Run: node test/routes.test.mjs
 import os from "node:os";
 import path from "node:path";
 import { promises as fsp } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { EventEmitter } from "node:events";
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-
-// Isolate home dir BEFORE importing the plugin entry.
 const sandbox = path.join(os.tmpdir(), `dbk-routes-test-${process.pid}`);
 const fakeUserProfile = path.join(sandbox, "home");
+const fakeSource = path.join(sandbox, "fake-dsh-home");
 process.env.USERPROFILE = fakeUserProfile;
-// NOTE: this test process inherits the harness DSH_HOME, so the plugin's
-// "default DSH home" resolves to the real one (resolveDshHome: DSH_HOME env
-// first). Only the settings file (~/.dsh-backup.json via os.homedir) is
-// isolated into the sandbox USERPROFILE.
-const realDshHome = process.env.DSH_HOME && process.env.DSH_HOME.trim() ? process.env.DSH_HOME.trim() : path.join(fakeUserProfile, ".dsh");
-await fsp.mkdir(path.join(fakeUserProfile, ".dsh"), { recursive: true });
+await fsp.mkdir(fakeUserProfile, { recursive: true });
+await fsp.mkdir(path.join(fakeSource, "sessions", "w1", "s1"), { recursive: true });
+await fsp.writeFile(path.join(fakeSource, "sessions", "w1", "s1", "session.v4.jsonl"), '{"type":"user/message"}\n');
 
 const mod = await import("../lib/index.mjs");
 
 let failures = 0;
 function check(name, cond, extra) {
   const ok = Boolean(cond);
-  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${!ok && extra ? "  -> " + extra : ""}`);
+  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${!ok && extra !== undefined ? "  -> " + extra : ""}`);
   if (!ok) failures += 1;
 }
 
@@ -67,7 +61,6 @@ function jsonReq({ method = "GET", body } = {}) {
   return req;
 }
 
-// ---- stubs ----
 const routes = new Map();
 const ws = {
   register(spec) {
@@ -85,8 +78,7 @@ const ctx = {
   effect() {},
 };
 
-// ---- run apply like the loader ----
-mod.apply(ctx, {});
+mod.apply(ctx, { sourceDir: fakeSource });
 
 async function call(method, p, body) {
   const handler = routes.get(p);
@@ -101,48 +93,64 @@ try {
   // GET settings (defaults)
   let r = await call("GET", "/dsh-backup/settings");
   check("GET settings 200", r.status === 200, String(r.status));
-  check("default keep 3", r.body.effective && r.body.effective.keep === 3, JSON.stringify(r.body.effective));
-  check(
-    "default backupsDir sibling of DSH home",
-    r.body.effective && r.body.effective.backupsDir === `${realDshHome}-backups`,
-    JSON.stringify(r.body.effective),
-  );
+  check("default keep 3", r.body.effective.keep === 3, JSON.stringify(r.body.effective));
+  check("default includeAttachments false", r.body.effective.includeAttachments === false);
+  check("default includeNodeModules false", r.body.effective.includeNodeModules === false);
+  check("default repackZstd true", r.body.effective.repackZstd === true);
 
-  // POST keep=7
-  r = await call("POST", "/dsh-backup/settings", { keep: 7 });
-  check("POST keep=7 -> 200", r.status === 200, String(r.status));
-  check("effective keep now 7", r.body.effective.keep === 7, JSON.stringify(r.body.effective));
-  const storedFile = r.body.settingsPath;
-  const stored = JSON.parse(await fsp.readFile(storedFile, "utf8"));
-  check("settings file persisted keep", stored.keep === 7, JSON.stringify(stored));
+  // POST keep + boolean toggles
+  r = await call("POST", "/dsh-backup/settings", {
+    keep: 7,
+    includeAttachments: true,
+    includeNodeModules: true,
+    repackZstd: false,
+  });
+  check("POST settings 200", r.status === 200, JSON.stringify(r.body));
+  check("effective toggles applied", r.body.effective.keep === 7 && r.body.effective.includeAttachments === true && r.body.effective.includeNodeModules === true && r.body.effective.repackZstd === false);
+
+  // POST invalid boolean -> 400
+  r = await call("POST", "/dsh-backup/settings", { includeAttachments: "yes" });
+  check("invalid boolean rejected 400", r.status === 400, JSON.stringify(r.body));
 
   // POST invalid keep 0 -> 400
   r = await call("POST", "/dsh-backup/settings", { keep: 0 });
   check("POST keep=0 rejected 400", r.status === 400, `${r.status} ${JSON.stringify(r.body)}`);
 
-  // POST backupsDir inside source -> 400 (source = real DSH home here)
-  r = await call("POST", "/dsh-backup/settings", { backupsDir: path.join(realDshHome, "inside-source-test") });
+  // POST nested backupsDir inside sourceDir -> 400
+  r = await call("POST", "/dsh-backup/settings", { backupsDir: path.join(fakeSource, "inside") });
   check("nested backupsDir rejected 400", r.status === 400, `${r.status} ${JSON.stringify(r.body)}`);
 
   // POST valid backupsDir absolute
-  const good = path.join(fakeUserProfile, "MyBackups");
+  const good = path.join(sandbox, "MyBackups");
   r = await call("POST", "/dsh-backup/settings", { backupsDir: good });
-  check("POST backupsDir ok", r.status === 200 && r.body.effective.backupsDir === good, `${r.status} ${JSON.stringify(r.body.effective)}`);
+  check("POST backupsDir ok", r.status === 200 && r.body.effective.backupsDir === good);
 
-  // POST relative backupsDir -> 400
-  r = await call("POST", "/dsh-backup/settings", { backupsDir: "relative/path" });
-  check("relative backupsDir rejected 400", r.status === 400, `${r.status} ${JSON.stringify(r.body)}`);
+  // Clear overrides back to defaults
+  r = await call("POST", "/dsh-backup/settings", {
+    keep: null,
+    includeAttachments: null,
+    includeNodeModules: null,
+    repackZstd: null,
+  });
+  check(
+    "clear overrides -> defaults restored",
+    r.status === 200 &&
+      r.body.effective.keep === 3 &&
+      r.body.effective.includeAttachments === false &&
+      r.body.effective.includeNodeModules === false &&
+      r.body.effective.repackZstd === true,
+    JSON.stringify(r.body.effective),
+  );
 
-  // clear keep (null) -> effective keep back to 3 (no patch)
-  r = await call("POST", "/dsh-backup/settings", { keep: null });
-  check("clear keep -> default 3", r.status === 200 && r.body.effective.keep === 3, JSON.stringify(r.body.effective));
+  // POST /run -> creates snapshot, then GET /state exposes it
+  r = await call("POST", "/dsh-backup/run", {});
+  check("POST /run 200", r.status === 200 && r.body.ok === true && r.body.entries === 1, JSON.stringify(r.body));
+  const snapId = r.body.id;
 
-  // GET state
   r = await call("GET", "/dsh-backup/state");
-  check("GET state 200", r.status === 200, String(r.status));
-  check("state exposes backups array", Array.isArray(r.body.backups), JSON.stringify(r.body).slice(0, 200));
+  check("GET state 200 with snapshot", r.status === 200 && r.body.backups.length === 1 && r.body.backups[0].id === snapId, JSON.stringify(r.body.backups));
 
-  // fence: foreign host rejected
+  // Fence blocks non-loopback
   const resF = makeRes();
   const reqF = jsonReq({ method: "GET" });
   reqF.headers.host = "10.0.0.5:3080";

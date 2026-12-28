@@ -2,6 +2,16 @@
 
 English | [简体中文](#中文)
 
+## v0.3.0 — 2026-12-28
+
+**Redesigned for DSH 0.4+ with incremental hardlink snapshots, smart exclusions, and lossless zstd repacking.**
+
+- **DSH 0.4+ support**: Updated `engines.dsh` and `@deepseek-ai/dsh` peer range to `>=0.4.0-0 <=0.5.5` (drops 0.3.x compatibility). Migrated settings UI into DSH 0.4's `settings.general.group.data.item` group using native `Switch`, `Input`, and `Button` primitives.
+- **NTFS/POSIX hardlink snapshot tree**: Replaced full uncompressed `.tar` (`bsdtar`) with pure Node incremental snapshots under `<backupsDir>/snapshots/<YYYYMMDD-HHmmss>/`. Unchanged files hardlink in milliseconds with 0 extra disk bytes (automatically falls back to copying on volumes without hardlink support). Eliminates all `bsdtar` Windows locking / non-ASCII `-T` workarounds.
+- **Smart exclusions**: Automatically excludes rebuildable directories (`cache/`, `backup/`, `dsh-market/`, `profiles/*/.dsh-market/`, `storages/session_projcache/`, `logs/`, `*.tmp`, `*.lock`). Adds UI switches (default OFF) for `attachments/` and `profiles/*/node_modules/`.
+- **Lossless zstd session repacking**: Automatically merges fragmented multi-frame `sessions/**/*.zstd` into a compact single-frame standard `.zstd` via Node's built-in `node:zlib` (default ON; falls back safely to raw bytes on torn frames or older Node runtimes).
+- **Disaster-recovery self-description & milestone pinning**: Every snapshot writes `RESTORE_GUIDE.md` (for humans & AI tools) and `.backup-manifest.json`, and automatically pins the last snapshot before a `workspace.json` schema or DSH minor version upgrade.
+
 ## v0.2.4 — 2026-12-15
 
 **Widened the declared DSH range to 0.3.x.**
@@ -44,6 +54,16 @@ English | [简体中文](#中文)
 ---
 
 ## 中文
+
+## v0.3.0 — 2026-12-28
+
+**面向 DSH 0.4+ 重构：NTFS 硬链接增量快照 + 智能排除 + 会话 zstd 无损紧凑重组。**
+
+- **适配 DSH 0.4+**：将 `engines.dsh` 与 `@deepseek-ai/dsh` peer 范围更新为 `>=0.4.0-0 <=0.5.5`（不再兼容 0.3.x）。设置项迁入 DSH 0.4 原生 `settings.general.group.data.item`（设置 → 通用 → 数据）分组，并使用原生 `Switch`、`Input`、`Button` 组件。
+- **硬链接增量快照树**：移除 `bsdtar` 全量 `.tar` 打包，改为纯 Node 写入 `<backupsDir>/snapshots/<YYYYMMDD-HHmmss>/`。未变文件通过硬链接 0 字节复用（不支持硬链接的卷自动降级为复制），并同步消除了 `bsdtar` 的中文 `-T` 编码与共享锁多轮重试问题。
+- **智能排除与按需开关**：默认排除可重建缓存（`cache/`、`backup/`、`dsh-market/`、`profiles/*/.dsh-market/`、`storages/session_projcache/`、`logs/` 及 `*.tmp`/`*.lock`）；新增 `attachments/`（图片附件）和 `profiles/*/node_modules/`（插件依赖）两个前端开关（默认关闭）。
+- **会话 `.zstd` 无损单帧重组**：利用 Node 内置 `node:zlib` 将 DSH 追加写入产生的碎片帧无损合并为单帧标准 `.zstd`（默认开启，实测约减半，坏帧或旧 Node 自动回退原样拷贝）。
+- **AI / 灾难恢复指引与版本里程碑保护**：每份快照自动生成 `RESTORE_GUIDE.md` 与 `.backup-manifest.json`；检测到 `workspace.json` schema 或 DSH 次版本变化时自动固定（`pinned`）升级前最后一份快照，防止被日常轮转淘汰。
 
 ## v0.2.4 — 2026-12-15
 

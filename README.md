@@ -2,59 +2,61 @@
 
 **English** | [简体中文](README.zh.md)
 
-My dsh broke three times in under a month, so this plugin takes the simplest, most no-nonsense approach: it just backs up the whole dsh directory.
+Lightweight incremental local backup plugin for **DeepSeek Harness (DSH 0.4+)**.
 
-## Features
+Designed for disaster recovery rather than import/export — if an upgrade, Node.js change, or crash breaks your DSH home, any human or AI assistant (such as Gemini) can browse a snapshot directory, read `RESTORE_GUIDE.md`, and restore your conversations immediately.
 
-Click the backup button and the entire dsh directory gets packed into one snapshot stored locally (by default in a folder next to your dsh directory — configurable). Only the latest 3 snapshots are kept (also configurable).
+## Highlights (v0.3.0)
 
-Settings live in dsh's **General** settings page. Custom values are recorded in `~/.dsh-backup.json`.
+- **Incremental hardlink snapshot tree** (replaces full `.tar` archives):
+  - Pure Node (`node:fs` + `node:zlib`), zero `bsdtar` dependency.
+  - Snapshots live under `<backupsDir>/snapshots/<YYYYMMDD-HHmmss>/`. Unchanged files are hardlinked in milliseconds with 0 extra disk bytes on NTFS/APFS/ext4 (automatically falls back to copying on volumes without hardlink support), and every snapshot is a complete browsable directory tree.
+- **Smart exclusions**:
+  - Always skips rebuildable caches (`cache/`, including DSH 0.4's `cache/session-search` SQLite FTS index, `backup/`, `dsh-market/`, `profiles/*/.dsh-market/`, `storages/session_projcache/`, `logs/`, `*.tmp`, `*.lock`).
+  - `attachments/` (images/screenshots) and `profiles/*/node_modules/` (profile manifests & configs are still preserved) are excluded by default and can be toggled on in **Settings → General → Data**.
+- **Lossless single-frame zstd session repacking**:
+  - DSH appends many small zstd frames across turns; this plugin losslessly repacks modified `sessions/**/*.zstd` into a single standard zstd frame via built-in `node:zlib` (default ON, ~50% smaller, 100% natively readable by DSH and standard zstd tools; falls back safely to raw copy on torn frames or older Node runtimes).
+- **Self-describing restore guide**:
+  - Every snapshot includes `RESTORE_GUIDE.md` and `.backup-manifest.json` recording DSH version, `workspace.json` schema version (v2/v3), exclusions, and copy-paste recovery steps for humans and AI tools.
+- **Pre-upgrade milestone pinning**:
+  - Automatically pins the last snapshot before a `workspace.json` schema change or DSH minor version bump so normal `keep` rotation never evicts your pre-upgrade safety net.
 
-> ⚠️ Warning: don't put the backup folder inside the dsh directory itself — there's no guardrail for that.
+## Usage & Settings
 
-## Awkward files
+- **Header button**: Click the backup icon in the session header; hover to view incremental bytes written, total snapshot size, and linked file count.
+- **Settings → General → Data** (stored in `~/.dsh-backup.json`, applied immediately):
+  - **Backup directory** (default `<DSH_HOME>-backups`; leave empty to reset)
+  - **Snapshots to keep** (integer `1–999`, default `3`)
+  - **Options**: lossless session zstd repack (default ON), include `attachments/` (default OFF), include plugin `node_modules` (default OFF)
 
-- A file another program holds open — a plugin's live SQLite database, for example — is copied first and then archived, so it still lands in the backup. That copy is taken while the owner keeps running, so a database captured this way may need its own recovery.
-- A file that disappears between listing and archiving is skipped and reported instead of failing the whole run; the same goes for a file that is genuinely unreadable.
-- Non-ASCII file names are archived correctly.
-- The result reports `liveCopies` (copied while held open), `skipped` (with a reason each) and `unstable` (changed while being read).
+> Upgrading from v0.2.x: existing `.tar` archives are left untouched; new snapshots are stored under `<backupsDir>/snapshots/`.
 
 ## Install
 
-Extract the release archive to any folder, then run:
+Download and extract the release zip (`dsh-backup-plugin-v0.3.0.zip`), then run:
 
 ```sh
 npx @deepseek-ai/dsh plugin --profile web add ~\dsh-backup-plugin
 ```
 
-Restart dsh — done.
+Restart `dsh web` to activate. For the desktop app (separate `desktop` profile), fully quit the app first, then run with `--profile desktop`.
 
 ## Compatibility
 
-dsh 0.2.0 and later check a plugin's DSH peer range before installing or activating it, so this plugin declares what it supports and dsh refuses it instead of failing halfway:
+v0.3.0 targets DSH 0.4+ (`>=0.4.0-0 <=0.5.5`) and drops 0.3.x compatibility:
 
 ```json
-"peerDependencies": { "@deepseek-ai/dsh": ">=0.1.5-rc.2 <0.4.0-0" }
-```
-
-The upper bound is `<0.4.0-0` rather than `<0.4.0` on purpose: dsh matches the range with prereleases included, and `<0.4.0` would still admit `0.4.0-rc.1`.
-
-Verified running on 0.1.5-rc.2, 0.2.2-rc.1 and 0.3.0-rc.2. If dsh reports the plugin as incompatible, update it instead of granting a version exemption — the harness may have changed underneath it.
-
-**Desktop:** the desktop application runs its own `desktop` profile, so a plugin installed into `web` is not loaded there. Open Desktop once, quit it completely, then run:
-
-```sh
-npx @deepseek-ai/dsh plugin --profile desktop add ~\dsh-backup-plugin
+"peerDependencies": { "@deepseek-ai/dsh": ">=0.4.0-0 <=0.5.5" }
 ```
 
 ## Uninstall
-
-If a dsh update goes sideways and this plugin ends up keeping dsh from starting, remove it with:
 
 ```sh
 npx @deepseek-ai/dsh plugin --profile web remove dsh-backup-plugin
 ```
 
+See [docs/DETAILED.md](docs/DETAILED.md) for architecture details and self-tests.
+
 ## License
 
-MIT License — see [LICENSE](LICENSE).
+MIT License
